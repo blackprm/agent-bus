@@ -5,7 +5,7 @@ describe("ID Generator", () => {
   it("generates unique message IDs with prefix", () => {
     const id1 = generateMsgId();
     const id2 = generateMsgId();
-    expect(id1).toMatch(/^msg-\d{8}-\d{6}-\d{3}$/);
+    expect(id1).toMatch(/^msg-\d{8}-\d{6}-\d{3}-\d{4}$/);
     expect(id1).not.toBe(id2);
   });
 
@@ -20,6 +20,6 @@ describe("ID Generator", () => {
 
   it("generates unique IRQ IDs", () => {
     const id = generateIrqId();
-    expect(id).toMatch(/^irq-\d{8}-\d{6}-\d{3}$/);
+    expect(id).toMatch(/^irq-\d{8}-\d{6}-\d{3}-\d{4}$/);
   });
 });
