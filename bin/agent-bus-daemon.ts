@@ -65,4 +65,20 @@ program
     startTUI(engine);
   });
 
+program
+  .command("setup <provider>")
+  .description("Auto-configure an AI CLI to connect to AgentBus")
+  .option("-p, --port <port>", "AgentBus HTTP port", "9800")
+  .action(async (provider: string, opts: { port: string }) => {
+    const port = opts.port;
+    const mcpConfig = {
+      "agent-bus": {
+        type: "streamable-http",
+        url: `http://localhost:${port}/mcp`,
+      },
+    };
+    logger.info(`Setup for ${provider} — configure MCP server at http://localhost:${port}/mcp`);
+    logger.info(`Add to your MCP config:\n${JSON.stringify(mcpConfig, null, 2)}`);
+  });
+
 program.parse();
