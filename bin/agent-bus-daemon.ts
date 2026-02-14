@@ -1,0 +1,58 @@
+#!/usr/bin/env node
+import { Command } from "commander";
+import { BusEngine } from "../src/core/engine.js";
+import { startHttpServer } from "../src/transport/http-server.js";
+import { getDefaultConfig } from "../src/utils/config.js";
+import { logger } from "../src/utils/logger.js";
+
+const program = new Command();
+
+program
+  .name("agent-bus")
+  .description("AgentBus — Heterogeneous multi-agent collaboration via MCP bus")
+  .version("0.1.0");
+
+program
+  .command("start")
+  .description("Start the AgentBus daemon")
+  .option("-p, --port <port>", "HTTP port", "9800")
+  .action(async (opts) => {
+    const config = getDefaultConfig();
+    const port = parseInt(opts.port, 10) || config.httpPort;
+    const engine = new BusEngine();
+
+    // Start heartbeat sweep timer
+    setInterval(() => {
+      const offlined = engine.registry.sweepOffline(config.heartbeatTimeoutMs);
+      for (const id of offlined) {
+        logger.warn(`Agent ${id} went offline (heartbeat timeout)`);
+      }
+      engine.queue.sweepExpired();
+    }, config.heartbeatIntervalMs);
+
+    logger.info("Starting AgentBus daemon...");
+    await startHttpServer(engine, port);
+  });
+
+program
+  .command("status")
+  .description("Show bus status")
+  .action(() => {
+    logger.info("Status command — not yet implemented");
+  });
+
+program
+  .command("agents")
+  .description("List registered agents")
+  .action(() => {
+    logger.info("Agents command — not yet implemented");
+  });
+
+program
+  .command("stop")
+  .description("Stop the daemon")
+  .action(() => {
+    logger.info("Stop command — not yet implemented");
+  });
+
+program.parse();
