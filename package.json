@@ -1,0 +1,33 @@
+{
+  "name": "agent-bus",
+  "version": "0.1.0",
+  "description": "AgentBus — Heterogeneous multi-agent collaboration via MCP bus",
+  "type": "module",
+  "main": "dist/src/main.js",
+  "bin": {
+    "agent-bus": "./dist/bin/agent-bus-daemon.js",
+    "agent-bus-proxy": "./dist/bin/agent-bus-proxy.js"
+  },
+  "scripts": {
+    "build": "tsc",
+    "dev": "tsx src/main.ts",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.26.0",
+    "commander": "^14.0.3",
+    "express": "^5.2.1",
+    "winston": "^3.19.0"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.6",
+    "@types/node": "^25.2.3",
+    "tsx": "^4.21.0",
+    "typescript": "^5.9.3",
+    "vitest": "^4.0.18"
+  }
+}
