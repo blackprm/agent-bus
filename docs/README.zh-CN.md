@@ -40,29 +40,7 @@ AgentBus 是一个终端 CLI 工具，基于 MCP（Model Context Protocol）协�
 
 整个系统的设计灵感来自 **CPU 总线架构**：
 
-```
-┌─────────────────────────────────────────────────────┐
-│                    AgentBus Daemon                    │
-│                                                       │
-│  ┌──────────────┐  ┌──────────────┐  ┌─────────────┐ │
-│  │  地址总线     │  │  数据总线     │  │  控制总线    │ │
-│  │ AgentRegistry │  │ MessageQueue │  │IRQController│ │
-│  │              │  │              │  │             │ │
-│  │ • 注册/注销   │  │ • 任务分发    │  │ • 中断信号   │ │
-│  │ • 服务发现    │  │ • 结果收集    │  │ • 挂起/恢复  │ │
-│  │ • 心跳检测    │  │ • 优先级排序  │  │ • 抢占调度   │ │
-│  └──────────────┘  └──────────────┘  └─────────────┘ │
-│                                                       │
-│  ┌────────────────────┐  ┌──────────────────────┐    │
-│  │ Streamable HTTP     │  │ stdio Proxy          │    │
-│  │ (Claude/Gemini CLI) │  │ (Codex/Zed CLI)      │    │
-│  └────────────────────┘  └──────────────────────┘    │
-└─────────────────────────────────────────────────────┘
-        ▲               ▲               ▲
-        │               │               │
-   Claude Code     Codex CLI      Gemini CLI
-   (leader)        (worker)       (worker)
-```
+![三总线架构概念图](images/concepts.png)
 
 ---
 
@@ -100,6 +78,8 @@ Agent 之间通过消息队列通信。每条消息包含：
 
 控制总线提供 5 种中断信号：
 
+![中断信号参考](images/signals.png)
+
 | 信号 | 含义 | 典型场景 |
 |------|------|---------|
 | `INT` | 取消任务 | leader 发现需求变更，取消 worker 当前任务 |
@@ -136,34 +116,7 @@ Agent 之间通过消息队列通信。每条消息包含：
 
 ## 系统架构
 
-```
-                    ┌─────────────────────┐
-                    │  agent-bus daemon    │
-                    │  (单进程, 内存状态)   │
-                    │                     │
-                    │  ┌───────────────┐  │
-                    │  │  BusEngine    │  │
-                    │  │  ┌─Registry─┐ │  │
-                    │  │  ├─Queue────┤ │  │
-                    │  │  └─IRQ──────┘ │  │
-                    │  └───────────────┘  │
-                    │         │           │
-                    │    MCP Server       │
-                    │    (8 tools)        │
-                    │         │           │
-              ┌─────┴─────┐  │  ┌────────┴───────┐
-              │ HTTP :9800 │  │  │ stdio proxy    │
-              │ /mcp       │  │  │ stdin/stdout   │
-              └─────┬──────┘  │  └────────┬───────┘
-                    │         │           │
-    ┌───────────────┤     ┌───┴───┐       │
-    │               │     │  TUI  │       │
-    │               │     │ (UDS) │       │
-    ▼               ▼     └───────┘       ▼
-Claude Code    Gemini CLI             Codex CLI
-(Streamable    (Streamable            (stdio)
- HTTP)          HTTP)
-```
+![系统架构图](images/architecture.png)
 
 ### 组件说明
 
@@ -427,75 +380,11 @@ AgentBus 通过 MCP 协议暴露 8 个工具，AI 智能体可直接调用。
 
 ### 基本流程：任务分发与执行
 
-```
- Leader (Claude Code)                    Worker (Codex CLI)
-       │                                        │
-  1.   │── bus_register(leader) ──────────►      │
-       │                                        │
-       │      ◄────── bus_register(worker) ──── │  2.
-       │                                        │
-  3.   │── bus_discover("code-gen") ─────►      │
-       │      ◄── [codex-0: code-gen] ──       │
-       │                                        │
-  4.   │── bus_send(to: codex-0) ────────►      │
-       │      "实现登录 API"                     │
-       │                                        │
-       │                              5. bus_poll │
-       │                              ◄── 收到任务 │
-       │                                        │
-       │                              6. 执行任务  │
-       │                                        │
-       │      ◄── bus_progress(50%) ──────────── │  7.
-       │                                        │
-       │      ◄── bus_report(result) ──────────  │  8.
-       │                                        │
-  9.   │  收到完成通知                            │
-       ▼                                        ▼
-```
+![基本协作流程](images/flow-basic.png)
 
 ### 高级流程：中断与抢占
 
-```
- Leader                    Worker A                  Worker B
-   │                          │                          │
-   │── send(task1, pri=5) ──► │                          │
-   │                          │── 执行中...               │
-   │                          │                          │
-   │  [发现紧急 bug]           │                          │
-   │                          │                          │
-   │── interrupt(INT) ──────► │                          │
-   │── send(hotfix, pri=9) ──►│                          │
-   │                          │                          │
-   │                          │── poll() 收到中断          │
-   │                          │── report(exitCode=130)    │
-   │                          │── poll() 收到新任务        │
-   │                          │── 执行 hotfix...          │
-   │                          │                          │
-   │── send(task1, to: B) ───────────────────────────── ►│
-   │                          │                          │── 执行 task1
-   │                          │                          │
-   │      ◄── report(hotfix done) ──────────────────────│
-   │      ◄──────────────────────── report(task1 done) ──│
-```
-
-### Worker 错误处理流程
-
-```
- Leader                    Worker
-   │                          │
-   │── send(task) ───────────►│
-   │                          │── 执行中...
-   │                          │── 遇到错误！
-   │                          │
-   │  ◄── interrupt(TRAP) ────│  "Build failed: missing bcrypt"
-   │                          │
-   │── poll() 收到 TRAP        │
-   │── 分析错误，决定方案       │
-   │── send(fix-task) ───────►│  "npm install bcrypt 然后重试"
-   │                          │
-   │                          │── 执行修复任务
-   │      ◄── report(done) ───│
-```
+![中断与抢占流程](images/flow-interrupt.png)
 
 ---
 
@@ -509,27 +398,7 @@ node dist/bin/agent-bus-daemon.js dashboard
 
 ### 界面布局
 
-```
-┌─ AgentBus Dashboard — Heterogeneous Multi-Agent Collaboration System ─┐
-│                                                                        │
-├─ Agents (Address Bus) ─────────────────────────────────────────────────┤
-│ ID                     Role     Status     Transport        Capabilities│
-│ claude-0               leader   idle       streamable-http  planning    │
-│ codex-0                worker   busy       stdio            code-gen    │
-│ gemini-0               worker   idle       streamable-http  review      │
-├─ Message Queue (Data Bus) ─────────────────────────────────────────────┤
-│ MsgID                  From            To              Action     Pri St│
-│ msg-20260214-...       claude-0        codex-0         exec-task  5  delivered│
-│ msg-20260214-...       claude-0        gemini-0        review     3  queued   │
-├─ Event Log (Control Bus) ──────────────────────────────────────────────┤
-│ 23:14:01 agent_registered {"agentId":"claude-0"}                       │
-│ 23:14:02 agent_registered {"agentId":"codex-0"}                        │
-│ 23:14:03 message_queued {"msgId":"msg-...","from":"claude-0"}          │
-│ 23:14:05 interrupt_sent {"signal":"INT","target":"codex-0"}            │
-├────────────────────────────────────────────────────────────────────────┤
-│ Tab:Switch Panel | i:Interrupt | s:Suspend | r:Resume | d:Deregister | q:Quit │
-└────────────────────────────────────────────────────────────────────────┘
-```
+![TUI 仪表盘](images/tui-dashboard.png)
 
 ### 键盘快捷键
 
