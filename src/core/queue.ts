@@ -17,7 +17,7 @@ export interface CompletionData {
   changedFiles?: string[];
 }
 
-interface StoredMessage extends BusMessage {
+export interface StoredMessage extends BusMessage {
   progress?: number;
   progressLog?: string;
   completionData?: CompletionData;
