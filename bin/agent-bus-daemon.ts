@@ -55,4 +55,14 @@ program
     logger.info("Stop command — not yet implemented");
   });
 
+program
+  .command("dashboard")
+  .description("Open TUI dashboard")
+  .option("-p, --port <port>", "Connect to daemon on this port", "9800")
+  .action(async () => {
+    const engine = new BusEngine();
+    const { startTUI } = await import("../src/tui/app.js");
+    startTUI(engine);
+  });
+
 program.parse();
