@@ -57,9 +57,19 @@ export async function startHttpServer(engine: BusEngine, port: number): Promise<
       await mcpServer.connect(transport);
 
       session = { mcpServer, transport };
-      sessions.set(transport.sessionId!, session);
 
-      logger.info(`New MCP session created: ${transport.sessionId}`);
+      // Handle the request first - this will generate the session ID
+      await session.transport.handleRequest(req, res);
+
+      // Now store the session with the generated ID
+      if (transport.sessionId) {
+        sessions.set(transport.sessionId, session);
+        logger.info(`New MCP session created: ${transport.sessionId}`);
+      } else {
+        logger.error("Failed to generate session ID");
+      }
+
+      return; // Already handled the request
     }
 
     await session.transport.handleRequest(req, res);
