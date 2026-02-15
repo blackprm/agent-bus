@@ -30,8 +30,12 @@ export async function startHttpServer(engine: BusEngine, port: number): Promise<
   });
 
   // Handle OPTIONS preflight requests
-  app.options("*", (_req, res) => {
-    res.sendStatus(200);
+  app.use((_req, res, next) => {
+    if (_req.method === "OPTIONS") {
+      res.sendStatus(200);
+    } else {
+      next();
+    }
   });
 
   // Map to store both server and transport by session ID
