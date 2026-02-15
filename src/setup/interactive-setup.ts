@@ -159,6 +159,54 @@ class InteractiveSetup {
   }
 
   /**
+   * Display a list and let user select multiple options
+   */
+  async multiSelect(prompt: string, options: string[]): Promise<number[]> {
+    console.log("");
+    options.forEach((option, index) => {
+      console.log(`  ${index + 1}. ${option}`);
+    });
+    console.log("");
+
+    while (true) {
+      const answer = await this.ask(
+        `${prompt} (输入序号，用逗号或空格分隔，如: 1,2,5 或 1 2 5): `
+      );
+
+      // Parse input - support comma or space separated
+      const trimmed = answer.trim();
+      if (trimmed === "") {
+        console.log("❌ 请至少选择一个选项");
+        continue;
+      }
+
+      const parts = trimmed.split(/[,\s]+/).map((s) => s.trim()).filter((s) => s);
+      const choices: number[] = [];
+      let valid = true;
+
+      for (const part of parts) {
+        const num = parseInt(part, 10);
+        if (isNaN(num) || num < 1 || num > options.length) {
+          console.log(`❌ 无效的序号: ${part}（请输入 1-${options.length} 之间的数字）`);
+          valid = false;
+          break;
+        }
+        // Convert to 0-based index and avoid duplicates
+        const index = num - 1;
+        if (!choices.includes(index)) {
+          choices.push(index);
+        }
+      }
+
+      if (valid && choices.length > 0) {
+        // Sort choices
+        choices.sort((a, b) => a - b);
+        return choices;
+      }
+    }
+  }
+
+  /**
    * Ask a yes/no confirmation question
    */
   async confirm(question: string, defaultValue: boolean = true): Promise<boolean> {
@@ -204,120 +252,166 @@ export async function runInteractiveSetup(options: SetupOptions = {}): Promise<v
       console.log(`✅ AgentBus daemon 运行中 (端口 ${port})\n`);
     }
 
-    // 3. Select AI CLI tool
-    console.log("请选择您要配置的 AI CLI 工具:");
-    const providerIndex = await setup.select(
+    // 3. Select AI CLI tools (multi-select)
+    console.log("请选择您要配置的 AI CLI 工具（可多选）:");
+    const providerIndices = await setup.multiSelect(
       "请输入序号",
       PROVIDERS.map((p) => `${p.displayName} - ${p.description}`)
     );
-    const provider = PROVIDERS[providerIndex];
+    const selectedProviders = providerIndices.map((i) => PROVIDERS[i]);
 
-    // 4. Handle custom path
-    let configPath = provider.configPath;
-    if (provider.name === "custom") {
-      configPath = await setup.ask("请输入配置文件路径: ");
-      if (!configPath) {
-        console.log("❌ 配置路径不能为空");
-        return;
-      }
-    }
-
-    // 5. Resolve path
-    const resolvedPath = configPath.replace(/^~/, os.homedir());
-
-    // 6. Check if file exists
-    const fileExists = fs.existsSync(resolvedPath);
-    if (fileExists) {
-      console.log(`\n✓ 找到配置文件: ${resolvedPath}`);
-      const shouldBackup = await setup.confirm("是否备份现有配置？", true);
-      if (shouldBackup) {
-        const backupPath = await backupConfigFile(resolvedPath);
-        console.log(`✓ 备份已保存至: ${backupPath}\n`);
-      } else {
-        console.log("");
-      }
-    } else {
-      console.log(`\n⚠️  配置文件不存在，将创建: ${resolvedPath}`);
-      // Create directory
-      const dir = path.dirname(resolvedPath);
-      if (!fs.existsSync(dir)) {
-        fs.mkdirSync(dir, { recursive: true });
-        console.log(`✓ 已创建目录: ${dir}\n`);
-      } else {
-        console.log("");
-      }
-    }
-
-    // 7. Generate MCP config
-    let mcpConfig: any;
-
-    // Determine transport mode
-    let useStdio = provider.transport === "stdio";
-    if (options.forceStdio !== undefined) {
-      useStdio = options.forceStdio;
-    }
-
-    if (useStdio) {
-      // stdio mode
-      const proxyPath = path.resolve(
-        path.dirname(new URL(import.meta.url).pathname),
-        "../../dist/bin/agent-bus-proxy.js"
-      );
-      mcpConfig = {
-        command: "node",
-        args: [proxyPath],
-      };
-      console.log(`📡 传输模式: stdio (本地进程通信)`);
-    } else {
-      // streamable-http mode
-      mcpConfig = {
-        type: "streamable-http",
-        url: `http://localhost:${port}/mcp`,
-      };
-      console.log(`📡 传输模式: streamable-http (HTTP 连接)`);
-    }
-
-    // 8. Read existing config and merge
-    let fullConfig: McpServerConfig = {};
-    if (fileExists) {
-      fullConfig = await readConfigFile(resolvedPath);
-    }
-
-    if (!fullConfig.mcpServers) {
-      fullConfig.mcpServers = {};
-    }
-
-    fullConfig.mcpServers["agent-bus"] = mcpConfig;
-
-    // 9. Display config preview
-    console.log("\n" + "-".repeat(60));
-    console.log("📝 将要写入的配置:\n");
     console.log(
-      JSON.stringify({ mcpServers: { "agent-bus": mcpConfig } }, null, 2)
+      `\n✓ 已选择 ${selectedProviders.length} 个工具: ${selectedProviders.map((p) => p.displayName).join(", ")}\n`
     );
-    console.log("-".repeat(60) + "\n");
 
-    // 10. Confirm write
-    const shouldWrite = await setup.confirm("确认写入配置文件？", true);
-    if (!shouldWrite) {
-      console.log("\n❌ 配置已取消\n");
-      return;
+    // 4-11. Configure each selected provider
+    const configuredTools: string[] = [];
+    const backupedFiles = new Map<string, string>();
+
+    for (let i = 0; i < selectedProviders.length; i++) {
+      const provider = selectedProviders[i];
+      console.log("=".repeat(60));
+      console.log(
+        `[${i + 1}/${selectedProviders.length}] 配置 ${provider.displayName}`
+      );
+      console.log("=".repeat(60) + "\n");
+
+      // 4. Handle custom path
+      let configPath = provider.configPath;
+      if (provider.name === "custom") {
+        configPath = await setup.ask("请输入配置文件路径: ");
+        if (!configPath) {
+          console.log("❌ 配置路径不能为空，跳过此工具\n");
+          continue;
+        }
+      }
+
+      // 5. Resolve path
+      const resolvedPath = configPath.replace(/^~/, os.homedir());
+
+      // 6. Check if file exists
+      const fileExists = fs.existsSync(resolvedPath);
+      if (fileExists) {
+        console.log(`✓ 找到配置文件: ${resolvedPath}`);
+
+        // Only ask for backup once per file
+        if (!backupedFiles.has(resolvedPath)) {
+          const shouldBackup = await setup.confirm("是否备份现有配置？", true);
+          if (shouldBackup) {
+            const backupPath = await backupConfigFile(resolvedPath);
+            backupedFiles.set(resolvedPath, backupPath);
+            console.log(`✓ 备份已保存至: ${backupPath}\n`);
+          } else {
+            console.log("");
+          }
+        } else {
+          console.log(`✓ 已备份至: ${backupedFiles.get(resolvedPath)}\n`);
+        }
+      } else {
+        console.log(`⚠️  配置文件不存在，将创建: ${resolvedPath}`);
+        // Create directory
+        const dir = path.dirname(resolvedPath);
+        if (!fs.existsSync(dir)) {
+          fs.mkdirSync(dir, { recursive: true });
+          console.log(`✓ 已创建目录: ${dir}\n`);
+        } else {
+          console.log("");
+        }
+      }
+
+      // 7. Generate MCP config
+      let mcpConfig: any;
+
+      // Determine transport mode
+      let useStdio = provider.transport === "stdio";
+      if (options.forceStdio !== undefined) {
+        useStdio = options.forceStdio;
+      }
+
+      if (useStdio) {
+        // stdio mode
+        const proxyPath = path.resolve(
+          path.dirname(new URL(import.meta.url).pathname),
+          "../../dist/bin/agent-bus-proxy.js"
+        );
+        mcpConfig = {
+          command: "node",
+          args: [proxyPath],
+        };
+        console.log(`📡 传输模式: stdio (本地进程通信)`);
+      } else {
+        // streamable-http mode
+        mcpConfig = {
+          type: "streamable-http",
+          url: `http://localhost:${port}/mcp`,
+        };
+        console.log(`📡 传输模式: streamable-http (HTTP 连接)`);
+      }
+
+      // 8. Read existing config and merge
+      let fullConfig: McpServerConfig = {};
+      if (fileExists) {
+        fullConfig = await readConfigFile(resolvedPath);
+      }
+
+      if (!fullConfig.mcpServers) {
+        fullConfig.mcpServers = {};
+      }
+
+      fullConfig.mcpServers["agent-bus"] = mcpConfig;
+
+      // 9. Display config preview
+      console.log("\n" + "-".repeat(60));
+      console.log("📝 将要写入的配置:\n");
+      console.log(
+        JSON.stringify({ mcpServers: { "agent-bus": mcpConfig } }, null, 2)
+      );
+      console.log("-".repeat(60) + "\n");
+
+      // 10. Confirm write
+      const shouldWrite = await setup.confirm("确认写入配置文件？", true);
+      if (!shouldWrite) {
+        console.log(`\n⏭️  跳过 ${provider.displayName}\n`);
+        continue;
+      }
+
+      // 11. Write config
+      try {
+        await writeConfigFile(resolvedPath, fullConfig);
+        console.log(`\n✅ 配置成功写入: ${resolvedPath}\n`);
+        configuredTools.push(provider.displayName);
+      } catch (error) {
+        console.error(`\n❌ 写入失败: ${(error as Error).message}\n`);
+        continue;
+      }
     }
 
-    // 11. Write config
-    await writeConfigFile(resolvedPath, fullConfig);
-    console.log(`\n✅ 配置成功写入: ${resolvedPath}\n`);
-
-    // 12. Next steps
+    // 12. Summary and next steps
+    console.log("\n" + "=".repeat(60));
+    console.log("📊 配置完成总结");
     console.log("=".repeat(60));
+    console.log(
+      `✅ 成功配置 ${configuredTools.length}/${selectedProviders.length} 个工具: ${configuredTools.join(", ")}`
+    );
+    if (backupedFiles.size > 0) {
+      console.log(`\n💾 备份文件:`);
+      backupedFiles.forEach((backup, original) => {
+        console.log(`   ${path.basename(original)} → ${backup}`);
+      });
+    }
+    console.log("\n" + "=".repeat(60));
     console.log("📚 后续步骤:");
     console.log("=".repeat(60));
     console.log(`1. ${isDaemonRunning ? "重启" : "启动"} AgentBus daemon:`);
-    console.log(`   agent-bus ${isDaemonRunning ? "stop && agent-bus start" : "start"}`);
-    console.log(`\n2. 重启 ${provider.displayName}`);
-    console.log(`   (确保加载最新配置)\n`);
-    console.log(`3. 验证 MCP 工具:`);
-    console.log(`   在 ${provider.displayName} 中运行 AI 命令`);
+    console.log(
+      `   agent-bus ${isDaemonRunning ? "stop && agent-bus start" : "start"}`
+    );
+    console.log(`\n2. 重启已配置的 AI CLI 工具:`);
+    configuredTools.forEach((tool) => {
+      console.log(`   - ${tool}`);
+    });
+    console.log(`\n3. 验证 MCP 工具:`);
+    console.log(`   在各个 AI CLI 中运行命令`);
     console.log(`   检查是否有 'bus_register' 等工具可用\n`);
     console.log(`4. 测试连接:`);
     console.log(`   使用 bus_register 工具注册 agent`);
