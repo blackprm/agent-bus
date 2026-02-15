@@ -20,6 +20,20 @@ export function createBusServer(engine: BusEngine) {
 export async function startHttpServer(engine: BusEngine, port: number): Promise<void> {
   const app = express();
 
+  // Enable CORS for all routes
+  app.use((_req, res, next) => {
+    res.header("Access-Control-Allow-Origin", "*");
+    res.header("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS");
+    res.header("Access-Control-Allow-Headers", "Content-Type, Accept, mcp-session-id, Authorization");
+    res.header("Access-Control-Expose-Headers", "mcp-session-id");
+    next();
+  });
+
+  // Handle OPTIONS preflight requests
+  app.options("*", (_req, res) => {
+    res.sendStatus(200);
+  });
+
   // Map to store both server and transport by session ID
   const sessions = new Map<string, {
     mcpServer: McpServer;
