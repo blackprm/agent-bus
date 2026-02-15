@@ -308,7 +308,7 @@ export async function runInteractiveSetup(options: SetupOptions = {}): Promise<v
         useStdio = options.forceStdio;
       }
 
-      console.log(`  传输模式: ${useStdio ? "stdio" : "streamable-http"}\n`);
+      console.log(`  传输模式: ${useStdio ? "stdio" : "http"}\n`);
 
       // Generate MCP config
       let mcpConfig: any;
@@ -323,7 +323,7 @@ export async function runInteractiveSetup(options: SetupOptions = {}): Promise<v
         };
       } else {
         mcpConfig = {
-          type: "streamable-http",
+          type: "http",
           url: `http://localhost:${port}/mcp`,
         };
       }
