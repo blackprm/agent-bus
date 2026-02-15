@@ -18,43 +18,52 @@ export function createBusServer(engine: BusEngine) {
 }
 
 export async function startHttpServer(engine: BusEngine, port: number): Promise<void> {
-  const { mcpServer } = createBusServer(engine);
   const app = express();
 
-  // Map to store transports by session ID
-  const transports = new Map<string, StreamableHTTPServerTransport>();
+  // Map to store both server and transport by session ID
+  const sessions = new Map<string, {
+    mcpServer: McpServer;
+    transport: StreamableHTTPServerTransport;
+  }>();
 
   app.post("/mcp", async (req, res) => {
     const sessionId = req.headers["mcp-session-id"] as string | undefined;
-    let transport: StreamableHTTPServerTransport;
+    let session: { mcpServer: McpServer; transport: StreamableHTTPServerTransport };
 
-    if (sessionId && transports.has(sessionId)) {
-      transport = transports.get(sessionId)!;
+    if (sessionId && sessions.has(sessionId)) {
+      session = sessions.get(sessionId)!;
     } else {
-      transport = new StreamableHTTPServerTransport({ sessionIdGenerator: () => randomUUID() });
+      // Create new MCP server instance for this session
+      const { mcpServer } = createBusServer(engine);
+      const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: () => randomUUID() });
       await mcpServer.connect(transport);
-      transports.set(transport.sessionId!, transport);
+
+      session = { mcpServer, transport };
+      sessions.set(transport.sessionId!, session);
+
+      logger.info(`New MCP session created: ${transport.sessionId}`);
     }
 
-    await transport.handleRequest(req, res);
+    await session.transport.handleRequest(req, res);
   });
 
   app.get("/mcp", async (req, res) => {
     const sessionId = req.headers["mcp-session-id"] as string;
-    const transport = transports.get(sessionId);
-    if (!transport) {
+    const session = sessions.get(sessionId);
+    if (!session) {
       res.status(404).json({ error: "Session not found" });
       return;
     }
-    await transport.handleRequest(req, res);
+    await session.transport.handleRequest(req, res);
   });
 
   app.delete("/mcp", async (req, res) => {
     const sessionId = req.headers["mcp-session-id"] as string;
-    const transport = transports.get(sessionId);
-    if (transport) {
-      await transport.handleRequest(req, res);
-      transports.delete(sessionId);
+    const session = sessions.get(sessionId);
+    if (session) {
+      await session.transport.handleRequest(req, res);
+      sessions.delete(sessionId);
+      logger.info(`MCP session closed: ${sessionId}`);
     } else {
       res.status(404).json({ error: "Session not found" });
     }
