@@ -12,7 +12,7 @@ const PROVIDERS: ProviderConfig[] = [
     name: "claude-code",
     displayName: "Claude Code",
     transport: "streamable-http",
-    configPath: "~/.claude/settings.local.json",
+    configPath: "~/.claude/settings.json",
     description: "Anthropic Claude CLI (推荐用于 Leader)",
   },
   {
