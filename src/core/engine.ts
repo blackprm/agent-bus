@@ -81,13 +81,41 @@ export class BusEngine extends EventEmitter {
   }
 
   report(data: { msgId: string; result: string; exitCode: number; changedFiles?: string[] }): { ack: boolean } {
+    const msg = this.queue.getMessage(data.msgId);
     this.queue.complete(data.msgId, data);
-    this.emit("message_completed", { type: "message_completed", timestamp: Date.now(), data: { msgId: data.msgId } } satisfies BusEvent);
+
+    // Emit event with message sender/receiver info for SSE routing
+    this.emit("message_completed", {
+      type: "message_completed",
+      timestamp: Date.now(),
+      data: {
+        msgId: data.msgId,
+        from: msg?.from,
+        to: msg?.to,
+        exitCode: data.exitCode
+      }
+    } satisfies BusEvent);
+
     return { ack: true };
   }
 
   progress(msgId: string, percent: number, log: string): { ack: boolean } {
+    const msg = this.queue.getMessage(msgId);
     this.queue.progress(msgId, percent, log);
+
+    // Emit event for progress updates (Leader can subscribe to track progress)
+    this.emit("message_progress", {
+      type: "message_progress",
+      timestamp: Date.now(),
+      data: {
+        msgId,
+        from: msg?.from,
+        to: msg?.to,
+        percent,
+        log
+      }
+    } satisfies BusEvent);
+
     return { ack: true };
   }
 

@@ -1,7 +1,7 @@
 {
   "name": "agent-bus",
   "version": "0.1.0",
-  "description": "AgentBus — Heterogeneous multi-agent collaboration via MCP bus",
+  "description": "A bus-based multi-agent collaboration system via MCP protocol. Connect heterogeneous AI coding tools (Claude Code, Codex CLI, Gemini CLI) like devices on a CPU bus.",
   "type": "module",
   "main": "dist/src/main.js",
   "bin": {
@@ -12,11 +12,41 @@
     "build": "tsc",
     "dev": "tsx src/main.ts",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "prepublishOnly": "npm run build"
   },
-  "keywords": [],
-  "author": "",
-  "license": "ISC",
+  "keywords": [
+    "agent-bus",
+    "multi-agent",
+    "mcp",
+    "model-context-protocol",
+    "ai-collaboration",
+    "claude-code",
+    "codex-cli",
+    "ai-coding-tools",
+    "task-orchestration",
+    "distributed-agents"
+  ],
+  "author": "AgentBus Contributors",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/yourusername/agent-bus.git"
+  },
+  "bugs": {
+    "url": "https://github.com/yourusername/agent-bus/issues"
+  },
+  "homepage": "https://github.com/yourusername/agent-bus#readme",
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "files": [
+    "dist",
+    "skills",
+    "docs",
+    "README.md",
+    "LICENSE"
+  ],
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.26.0",
     "blessed": "^0.1.81",

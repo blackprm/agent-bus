@@ -1,15 +1,16 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { BusEngine } from "../core/engine.js";
+import { withPiggybacking } from "./helpers.js";
 
 export function registerAddressTools(server: McpServer, engine: BusEngine): void {
   server.tool(
     "bus_register",
-    "Register this agent to the AgentBus. Call this first before using any other bus tools.",
+    "Register to AgentBus (call this FIRST). Returns your agentId.",
     {
-      name: z.string().describe("A short name for this agent, e.g. 'claude-leader' or 'codex-backend'"),
-      role: z.enum(["leader", "worker"]).describe("'leader' plans and delegates; 'worker' executes tasks"),
-      capabilities: z.array(z.string()).describe("List of capabilities, e.g. ['code-gen', 'review', 'test-run']"),
+      name: z.string().describe("Your name, e.g. 'claude-leader'"),
+      role: z.enum(["leader", "worker"]).describe("leader=planner, worker=executor"),
+      capabilities: z.array(z.string()).describe("What you can do, e.g. ['code-gen', 'review']"),
     },
     async ({ name, role, capabilities }) => {
       const result = engine.register({
@@ -25,9 +26,9 @@ export function registerAddressTools(server: McpServer, engine: BusEngine): void
 
   server.tool(
     "bus_discover",
-    "Discover agents on the bus, optionally filtered by capability.",
+    "List all agents (or filter by capability).",
     {
-      capability: z.string().optional().describe("Filter agents by this capability"),
+      capability: z.string().optional().describe("Optional: filter by capability"),
     },
     async ({ capability }) => {
       const agents = engine.discover(capability);
@@ -37,13 +38,14 @@ export function registerAddressTools(server: McpServer, engine: BusEngine): void
 
   server.tool(
     "bus_heartbeat",
-    "Send a heartbeat to keep this agent's registration alive.",
+    "Keep-alive ping. Also returns pending tasks in _bus field.",
     {
-      agentId: z.string().describe("Your agentId (from bus_register)"),
+      agentId: z.string().describe("Your agentId"),
     },
     async ({ agentId }) => {
       const result = engine.heartbeat(agentId);
-      return { content: [{ type: "text", text: JSON.stringify(result) }] };
+      const responseWithPiggybacking = withPiggybacking(result, agentId, engine);
+      return { content: [{ type: "text", text: JSON.stringify(responseWithPiggybacking) }] };
     }
   );
 }

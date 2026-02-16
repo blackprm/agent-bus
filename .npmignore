@@ -1,0 +1,39 @@
+# Source files (use dist instead)
+src/
+*.ts
+!*.d.ts
+
+# Tests
+test/
+*.test.ts
+*.spec.ts
+vitest.config.ts
+
+# Demo files
+demo/
+
+# Development files
+.claude/
+tsconfig.json
+.git/
+.gitignore
+
+# CI/CD
+.github/
+
+# Editor
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Logs
+*.log
+npm-debug.log*
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Docs planning (keep main docs)
+docs/plans/

@@ -5,22 +5,41 @@ import { startHttpServer } from "../src/transport/http-server.js";
 import { getDefaultConfig } from "../src/utils/config.js";
 import { logger } from "../src/utils/logger.js";
 import { runInteractiveSetup } from "../src/setup/interactive-setup.js";
+import { autoConfigureTools, printConfigSummary } from "../src/setup/auto-config.js";
 
 const program = new Command();
 
 program
   .name("agent-bus")
   .description("AgentBus — Heterogeneous multi-agent collaboration via MCP bus")
-  .version("0.1.0");
+  .version("0.1.0")
+  .option("-p, --port <port>", "HTTP port (default: 9800)")
+  .option("--auto-config", "Enable automatic MCP configuration (default: true)")
+  .option("--no-auto-config", "Skip automatic MCP configuration");
 
 program
   .command("start")
   .description("Start the AgentBus daemon")
   .option("-p, --port <port>", "HTTP port", "9800")
+  .option("--auto-config", "Enable automatic MCP configuration (default: true)")
+  .option("--no-auto-config", "Skip automatic MCP configuration")
   .action(async (opts) => {
     const config = getDefaultConfig();
     const port = parseInt(opts.port, 10) || config.httpPort;
     const engine = new BusEngine();
+
+    // Auto-configure AI coding tools (unless disabled)
+    if (opts.autoConfig !== false) {
+      logger.info("\n🔧 Auto-configuring AI coding tools...");
+      try {
+        const results = await autoConfigureTools(port);
+        printConfigSummary(results);
+        logger.info(""); // Empty line for spacing
+      } catch (error) {
+        logger.warn(`Auto-configuration failed: ${(error as Error).message}`);
+        logger.warn("You can run 'agent-bus setup' manually later.\n");
+      }
+    }
 
     // Start heartbeat sweep timer
     setInterval(() => {
@@ -83,5 +102,12 @@ program
       process.exit(1);
     }
   });
+
+// If no command specified, default to 'start'
+const args = process.argv.slice(2);
+if (args.length === 0 || (args[0] && args[0].startsWith('-'))) {
+  // No subcommand or starts with option, treat as 'start' command
+  process.argv.splice(2, 0, 'start');
+}
 
 program.parse();

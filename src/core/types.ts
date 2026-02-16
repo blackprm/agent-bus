@@ -67,7 +67,7 @@ export interface BusPending {
 
 export interface BusEvent {
   type: "agent_registered" | "agent_unregistered" | "agent_status_changed"
-    | "message_queued" | "message_delivered" | "message_completed" | "message_cancelled"
+    | "message_queued" | "message_delivered" | "message_completed" | "message_cancelled" | "message_progress"
     | "interrupt_sent" | "tool_called";
   timestamp: number;
   data: Record<string, unknown>;

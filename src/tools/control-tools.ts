@@ -1,21 +1,23 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { BusEngine } from "../core/engine.js";
+import { withPiggybacking } from "./helpers.js";
 
 export function registerControlTools(server: McpServer, engine: BusEngine): void {
   server.tool(
     "bus_interrupt",
-    "Send an interrupt signal to another agent. INT=cancel, SUSPEND=pause, RESUME=unpause, PREEMPT=priority override, TRAP=error report to leader.",
+    "Send interrupt signal (INT=cancel, SUSPEND=pause, RESUME=unpause, PREEMPT=urgent, TRAP=error).",
     {
       from: z.string().describe("Your agentId"),
-      target: z.string().describe("Target agentId to interrupt"),
-      signal: z.enum(["INT", "SUSPEND", "RESUME", "PREEMPT", "TRAP"]).describe("Interrupt signal type"),
-      reason: z.string().describe("Why this interrupt is being sent"),
-      relatedMsgId: z.string().optional().describe("Related task msgId if applicable"),
+      target: z.string().describe("Who to interrupt"),
+      signal: z.enum(["INT", "SUSPEND", "RESUME", "PREEMPT", "TRAP"]).describe("Signal type"),
+      reason: z.string().describe("Why"),
+      relatedMsgId: z.string().optional().describe("Related task msgId"),
     },
     async ({ from, target, signal, reason, relatedMsgId }) => {
       const result = engine.interrupt({ signal, from, target, reason, relatedMsgId });
-      return { content: [{ type: "text", text: JSON.stringify(result) }] };
+      const responseWithPiggybacking = withPiggybacking(result, from, engine);
+      return { content: [{ type: "text", text: JSON.stringify(responseWithPiggybacking) }] };
     }
   );
 }
